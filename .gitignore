@@ -1,0 +1,20 @@
+# PlatformIO
+firmware/.pio/
+firmware/.venv/
+
+# WebUI
+webui/node_modules/
+webui/dist/
+
+# Claude Code
+.claude/
+
+# IDE
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

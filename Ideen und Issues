@@ -1,0 +1,32 @@
+- Mit click auf packets / threats optionen hinzufügen: 
+    - Als critical/high/medium/kein threat markieren (außerdem option hinzufügen ob es nur für diese ssid/bssid alle thrats von diesem typ gelten soll)
+    - villeicht mehr optionen
+(Ich sehe keine Option (am besten wäre vielleicht ein zahnrad oder so bei jder anomalie). vergessen?)
+
+
+- falls on Device LED ansprechbar ist nutzen um Status anzuzeigen:
+grün = keine bzw nur low threats
+gelb = nur medium threats
+orange = medium threat
+rot = high threat
+rot blinkend = critical threat
+(geht nicht ist die LED villeicht nicht ansteuerbar?)
+
+- Selbst nachdem netwerke schon weg sind werden sie noch in network list und somit auch als z.b. evil twin angezeit da entweder Timer hinzufügen oder existierenden (bitte noch aggresiver machen 15sek) Timer aggresiver machen
+
+- refresh button in networks funktioniert nicht (wrde anscheind nicht gefixt)
+
+- Scrolldown Listen nutzen nicht den ganzen screen das ist sehr innefizient
+
+- Ap/Beacon Spam Erkennung: Wenn viele verschiedene APs (mit verschiedenen SSIDs) zu schnell erscheinen. falls das chon durch Beacon Flood Detection geklärt sein sollte funktioniert diese nicht richtig
+
+- evil twin scheint nicht zu funktionieren
+
+- Fehlende features:
+3 von 13 Detections fehlen noch:
+
+Probe Flood - müsste Probe Requests pro Source zählen (analog zu Beacon Flood)
+Rogue AP - bräuchte eine "Known Good AP"-Liste zum Vergleich (könnte die Whitelist nutzen)
+Channel Anomaly - zählt Aktivität pro Channel, hat aber keine Alert-Logik
+
+- Dismiss logik passt aber die beschreibung ist Objektic falsch 0 heißt nicht never
