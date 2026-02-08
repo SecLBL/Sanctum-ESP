@@ -8,9 +8,12 @@ import {
   cleanupDismissedThreats,
   getAlertTypeIcon,
   setSeverityOverride,
+  removeSeverityOverride,
+  severityOverrides,
   getEffectiveSeverity,
 } from '../stores/alerts';
 import type { OverrideValue } from '../stores/alerts';
+import { threats as rawThreats } from '../stores/alerts';
 import { accessPoints, clients } from '../stores/networks';
 import { protocol } from '../serial/protocol';
 import { getVendor } from '../data/oui';
@@ -63,13 +66,38 @@ const SEVERITIES: { value: OverrideValue; label: string; color: string }[] = [
 
 type OverrideScope = 'type' | 'source' | 'type_source';
 
+function getKeyForScope(scope: OverrideScope, threat: Threat): string {
+  switch (scope) {
+    case 'type': return `${threat.type}:*:*`;
+    case 'source': return `*:${threat.source}:*`;
+    case 'type_source': return `${threat.type}:${threat.source}:*`;
+  }
+}
+
 function SeverityOverrideMenu({ threat, onClose }: { threat: Threat; onClose: () => void }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  const [scope, setScope] = useState<OverrideScope>('type_source');
   const [openUpward, setOpenUpward] = useState(false);
 
+  // Check which scopes already have overrides
+  const overrides = severityOverrides.value;
+  const scopeKeys: Record<OverrideScope, string> = {
+    type_source: `${threat.type}:${threat.source}:*`,
+    type: `${threat.type}:*:*`,
+    source: `*:${threat.source}:*`,
+  };
+  const activeScopes: Partial<Record<OverrideScope, OverrideValue>> = {};
+  for (const [s, key] of Object.entries(scopeKeys) as [OverrideScope, string][]) {
+    if (key in overrides) activeScopes[s] = overrides[key];
+  }
+
+  // Default to most specific existing override, or type_source if none
+  const defaultScope = activeScopes.type_source !== undefined ? 'type_source'
+    : activeScopes.type !== undefined ? 'type'
+    : activeScopes.source !== undefined ? 'source'
+    : 'type_source';
+  const [scope, setScope] = useState<OverrideScope>(defaultScope);
+
   useEffect(() => {
-    // After mount, check if the menu overflows the viewport and flip if needed
     if (menuRef.current) {
       const rect = menuRef.current.getBoundingClientRect();
       if (rect.bottom > window.innerHeight) {
@@ -89,24 +117,31 @@ function SeverityOverrideMenu({ threat, onClose }: { threat: Threat; onClose: ()
   }, [onClose]);
 
   const handleSet = (severity: OverrideValue) => {
-    let key: string;
-    switch (scope) {
-      case 'type':
-        key = `${threat.type}:*:*`;
-        break;
-      case 'source':
-        key = `*:${threat.source}:*`;
-        break;
-      case 'type_source':
-      default:
-        key = `${threat.type}:${threat.source}:*`;
-        break;
-    }
-    setSeverityOverride(key, severity);
+    setSeverityOverride(getKeyForScope(scope, threat), severity);
+    onClose();
+  };
+
+  const handleRemove = () => {
+    removeSeverityOverride(getKeyForScope(scope, threat));
     onClose();
   };
 
   const current = getEffectiveSeverity(threat);
+  const selectedScopeActive = scope in activeScopes;
+
+  const scopeLabel = (s: OverrideScope, label: string) => {
+    const active = activeScopes[s];
+    return (
+      <span>
+        {label}
+        {active !== undefined && (
+          <span style={{ color: 'var(--accent-yellow)', marginLeft: '0.25rem', fontSize: '0.65rem' }}>
+            ({active})
+          </span>
+        )}
+      </span>
+    );
+  };
 
   return (
     <div
@@ -120,7 +155,7 @@ function SeverityOverrideMenu({ threat, onClose }: { threat: Threat; onClose: ()
         border: '1px solid var(--border-color)',
         borderRadius: '6px',
         padding: '0.5rem',
-        minWidth: '220px',
+        minWidth: '240px',
         boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
       }}
     >
@@ -130,15 +165,15 @@ function SeverityOverrideMenu({ threat, onClose }: { threat: Threat; onClose: ()
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', marginBottom: '0.5rem' }}>
         <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.375rem', cursor: 'pointer' }}>
           <input type="radio" name="scope" checked={scope === 'type'} onChange={() => setScope('type')} />
-          All {threat.type.replace(/_/g, ' ')} threats
+          {scopeLabel('type', `All ${threat.type.replace(/_/g, ' ')} threats`)}
         </label>
         <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.375rem', cursor: 'pointer' }}>
           <input type="radio" name="scope" checked={scope === 'source'} onChange={() => setScope('source')} />
-          All threats from {threat.source.slice(0, 11)}...
+          {scopeLabel('source', `All threats from ${threat.source.slice(0, 11)}...`)}
         </label>
         <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.375rem', cursor: 'pointer' }}>
           <input type="radio" name="scope" checked={scope === 'type_source'} onChange={() => setScope('type_source')} />
-          {threat.type.replace(/_/g, ' ')} from {threat.source.slice(0, 11)}...
+          {scopeLabel('type_source', `${threat.type.replace(/_/g, ' ')} from ${threat.source.slice(0, 11)}...`)}
         </label>
       </div>
       <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.375rem' }}>
@@ -166,6 +201,28 @@ function SeverityOverrideMenu({ threat, onClose }: { threat: Threat; onClose: ()
             {s.label} {current === s.value && '(current)'}
           </button>
         ))}
+        {selectedScopeActive && (
+          <button
+            onClick={handleRemove}
+            style={{
+              display: 'block',
+              width: '100%',
+              textAlign: 'left',
+              padding: '0.25rem 0.5rem',
+              marginTop: '0.25rem',
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--accent-red)',
+              fontSize: '0.8rem',
+              cursor: 'pointer',
+              borderRadius: '3px',
+              borderTop: '1px solid var(--border-color)',
+              paddingTop: '0.375rem',
+            }}
+          >
+            Remove override
+          </button>
+        )}
       </div>
     </div>
   );
@@ -210,6 +267,8 @@ export function ThreatMonitor() {
               const source = resolveMAC(threat.source);
               const target = resolveMAC(threat.target);
               const isRecent = Date.now() - threat.lastSeen < 10000;
+              const original = rawThreats.value.find((t) => t.id === threat.id);
+              const isOverridden = original && original.severity !== threat.severity;
 
               return (
                 <div class={`alert-item ${isRecent ? 'alert-new' : ''}`} key={threat.id}>
@@ -218,7 +277,7 @@ export function ThreatMonitor() {
                     <div class="alert-type">
                       {threat.type.replace(/_/g, ' ').toUpperCase()}
                       <span class={`severity-badge ${threat.severity}`} style={{ marginLeft: '0.5rem' }}>
-                        {threat.severity}
+                        {threat.severity}{isOverridden ? ` (was ${original.severity})` : ''}
                       </span>
                       {isRecent && (
                         <span class="severity-badge" style={{ marginLeft: '0.25rem', background: 'var(--accent-green)', color: '#fff' }}>

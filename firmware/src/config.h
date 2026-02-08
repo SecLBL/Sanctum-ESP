@@ -21,13 +21,16 @@ constexpr uint32_t CHANNEL_HOP_INTERVAL_MS = 200;
 struct DetectionConfig {
     uint16_t deauthThreshold = 10;        // Deauths per interval to trigger alert
     uint16_t disassocThreshold = 10;      // Disassocs per interval
-    uint16_t beaconFloodThreshold = 100;  // Beacons per second threshold
-    uint16_t probeFloodThreshold = 50;    // Probe requests per second
+    uint16_t beaconFloodThreshold = 50;   // Beacons per second threshold
+    uint16_t probeFloodThreshold = 30;    // Probe requests per second
     int8_t rssiAnomalyDelta = 30;         // RSSI change to flag as anomaly
     uint16_t karmaResponseThreshold = 5;  // Probe responses from same AP to different SSIDs
     uint32_t detectionWindowMs = 1000;    // Time window for threshold calculations
     uint16_t seqNumJumpThreshold = 1000;  // Sequence number jump for MAC spoofing detection
     uint16_t eapolFloodThreshold = 10;    // EAPOL frames per second (handshake capture detection)
+    uint16_t apSpamThreshold = 5;         // New APs in window to trigger AP spam alert
+    uint32_t apSpamWindowMs = 3000;       // Time window for AP spam detection
+    uint8_t channelDominancePercent = 80; // Channel traffic % to flag as anomaly
 };
 
 // Data Structure Limits
@@ -66,7 +69,8 @@ enum class AlertType : uint8_t {
     SIGNAL_ANOMALY,
     MAC_SPOOFING,
     HANDSHAKE_CAPTURE,
-    CHANNEL_ANOMALY
+    CHANNEL_ANOMALY,
+    AP_SPAM
 };
 
 // Get alert type name
@@ -85,6 +89,7 @@ inline const char* getAlertTypeName(AlertType type) {
         case AlertType::MAC_SPOOFING: return "mac_spoofing";
         case AlertType::HANDSHAKE_CAPTURE: return "handshake_capture";
         case AlertType::CHANNEL_ANOMALY: return "channel_anomaly";
+        case AlertType::AP_SPAM: return "ap_spam";
         default: return "unknown";
     }
 }

@@ -124,7 +124,7 @@ void Detector::onDisassoc(const uint8_t* source, const uint8_t* target, uint16_t
 }
 
 void Detector::onBeacon(const uint8_t* bssid, const char* ssid, uint8_t channel,
-                        int8_t rssi, EncryptionType enc, bool hidden) {
+                        int8_t rssi, EncryptionType enc, bool hidden, bool isNewAP) {
     // Track channel activity
     if (channel >= 1 && channel <= 14) {
         channelActivity[channel - 1].packetCount++;
@@ -132,34 +132,32 @@ void Detector::onBeacon(const uint8_t* bssid, const char* ssid, uint8_t channel,
     }
 
     // AP spam detection: track rate of new BSSIDs appearing
-    if (scanner) {
-        // Check if this BSSID is new (not yet in AP list means it's newly discovered)
-        AccessPoint* existing = scanner->findAP(bssid);
-        if (!existing) {
-            uint32_t now = millis();
-            // Reset window if expired
-            if (now - newAPWindowStart > config.detectionWindowMs) {
-                newAPCount = 0;
-                newAPWindowStart = now;
-            }
-            newAPCount++;
+    // Uses a 3s sliding window to accumulate across channel hops
+    if (isNewAP) {
+        uint32_t now = millis();
+        uint32_t elapsed = now - newAPWindowStart;
 
-            // If many new APs appear in one window, it's likely AP spam (mdk4 etc.)
-            if (newAPCount >= 10 && alertManager) {
-                uint32_t elapsed = now - newAPWindowStart;
-                if (elapsed == 0) elapsed = 1;
-                float rate = (float)newAPCount / ((float)elapsed / 1000.0f);
+        if (elapsed >= config.apSpamWindowMs) {
+            // Slide window: halve count instead of resetting to preserve continuity
+            newAPCount /= 2;
+            newAPWindowStart = now;
+        }
+        newAPCount++;
 
-                char details[64];
-                snprintf(details, sizeof(details), "AP spam: %lu new APs (%.1f/s)",
-                         (unsigned long)newAPCount, rate);
+        if (newAPCount >= config.apSpamThreshold && alertManager) {
+            elapsed = now - newAPWindowStart;
+            if (elapsed == 0) elapsed = 1;
+            float rate = (float)newAPCount / ((float)elapsed / 1000.0f);
 
-                alertManager->createAlert(
-                    AlertType::BEACON_FLOOD,
-                    AlertSeverity::SEV_HIGH,
-                    bssid, nullptr, details, newAPCount
-                );
-            }
+            char details[64];
+            snprintf(details, sizeof(details), "AP spam: %lu new APs (%.1f/s)",
+                     (unsigned long)newAPCount, rate);
+
+            alertManager->createAlert(
+                AlertType::AP_SPAM,
+                AlertSeverity::SEV_HIGH,
+                bssid, nullptr, details, newAPCount
+            );
         }
     }
 
@@ -241,16 +239,18 @@ void Detector::detectBeaconFlood(const uint8_t* bssid) {
     if (elapsed >= config.detectionWindowMs) {
         float rate = (float)tracker->count / ((float)elapsed / 1000.0f);
 
-        if (rate >= config.beaconFloodThreshold) {
+        if (rate >= config.beaconFloodThreshold && alertManager) {
+            char details[64];
+            snprintf(details, sizeof(details), "%.1f beacons/s from single AP", rate);
             alertManager->createAlert(
                 AlertType::BEACON_FLOOD,
                 AlertSeverity::SEV_MEDIUM,
-                bssid, nullptr, "Excessive beacon rate", tracker->count
+                bssid, nullptr, details, tracker->count
             );
         }
 
-        // Reset window
-        tracker->count = 0;
+        // Slide window: keep half the count for continuity across channel hops
+        tracker->count /= 2;
         tracker->windowStart = now;
     }
 }
@@ -404,38 +404,27 @@ void Detector::checkForEvilTwins() {
     AccessPoint* aps = scanner->getAccessPoints();
     size_t apCount = scanner->getAPCount();
 
-    // Compare all APs with same SSID
+    // Evil twin = non-whitelisted AP cloning a whitelisted AP's SSID
     for (size_t i = 0; i < apCount; i++) {
-        if (aps[i].ssid[0] == '\0') continue;
-        if (aps[i].isWhitelisted) continue;
-        // Skip APs with too few beacons (likely from beacon flood)
-        if (aps[i].beaconCount < 2) continue;
-        // Skip APs that are actively beacon flooding
-        if (isBeaconFlooding(aps[i].bssid)) continue;
+        if (!aps[i].isWhitelisted || aps[i].ssid[0] == '\0') continue;
 
-        for (size_t j = i + 1; j < apCount; j++) {
-            if (aps[j].ssid[0] == '\0') continue;
-            if (aps[j].isWhitelisted) continue;
-            if (aps[j].beaconCount < 3) continue;
-            if (isBeaconFlooding(aps[j].bssid)) continue;
+        for (size_t j = 0; j < apCount; j++) {
+            if (j == i || aps[j].isWhitelisted) continue;
+            if (strcmp(aps[i].ssid, aps[j].ssid) != 0) continue;
 
-            // Same SSID, different BSSID = potential Evil Twin
-            if (strcmp(aps[i].ssid, aps[j].ssid) == 0) {
-                // Check if encryption differs (stronger indicator)
-                bool encryptionDiffers = (aps[i].encryption != aps[j].encryption);
+            char details[64];
+            snprintf(details, sizeof(details), "SSID='%s' enc=%s/%s",
+                    aps[i].ssid,
+                    getEncryptionName(aps[j].encryption),
+                    getEncryptionName(aps[i].encryption));
 
-                char details[64];
-                snprintf(details, sizeof(details), "SSID='%s' enc=%s/%s",
-                        aps[i].ssid,
-                        getEncryptionName(aps[i].encryption),
-                        getEncryptionName(aps[j].encryption));
-
-                alertManager->createAlert(
-                    AlertType::EVIL_TWIN,
-                    encryptionDiffers ? AlertSeverity::SEV_CRITICAL : AlertSeverity::SEV_HIGH,
-                    aps[i].bssid, aps[j].bssid, details, 1
-                );
-            }
+            alertManager->createAlert(
+                AlertType::EVIL_TWIN,
+                AlertSeverity::SEV_CRITICAL,
+                aps[j].bssid,   // source = impersonator
+                aps[i].bssid,   // target = real whitelisted AP
+                details, 1
+            );
         }
     }
 }
@@ -451,7 +440,7 @@ void Detector::detectProbeFlood(const uint8_t* source) {
     if (elapsed >= config.detectionWindowMs) {
         float rate = (float)tracker->count / ((float)elapsed / 1000.0f);
 
-        if (rate >= config.probeFloodThreshold) {
+        if (rate >= config.probeFloodThreshold && alertManager) {
             char details[64];
             snprintf(details, sizeof(details), "%.1f probes/s", rate);
 
@@ -462,7 +451,8 @@ void Detector::detectProbeFlood(const uint8_t* source) {
             );
         }
 
-        tracker->count = 0;
+        // Slide window: keep half the count for continuity across channel hops
+        tracker->count /= 2;
         tracker->windowStart = now;
     }
 }
@@ -533,7 +523,7 @@ void Detector::analyzeChannelActivity() {
     // Need at least 2 active channels and meaningful activity to detect anomaly
     if (activeChannels >= 2 && totalActivity >= 50) {
         float dominance = (float)maxActivity / (float)totalActivity;
-        if (dominance > 0.80f) {
+        if (dominance > (float)config.channelDominancePercent / 100.0f) {
             char details[64];
             snprintf(details, sizeof(details), "Ch %d: %.0f%% of traffic (%lu pkts)",
                      dominantChannel, dominance * 100.0f, (unsigned long)maxActivity);

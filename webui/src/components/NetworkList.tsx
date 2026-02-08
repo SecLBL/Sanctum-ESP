@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { useComputed } from '@preact/signals';
 import { accessPoints, clients, setAccessPoints, setClients, getRssiStrength, getEncryptionColor } from '../stores/networks';
+import { severityOverrides, markAPCritical, unmarkAPCritical } from '../stores/alerts';
 import { protocol } from '../serial/protocol';
 import { getVendor } from '../data/oui';
 
@@ -10,6 +11,17 @@ export function NetworkList() {
   const [activeTab, setActiveTab] = useState<Tab>('aps');
   const apList = useComputed(() => accessPoints.value);
   const clientList = useComputed(() => clients.value);
+  const criticalBSSIDs = useComputed(() => {
+    const overrides = severityOverrides.value;
+    const set = new Set<string>();
+    for (const key of Object.keys(overrides)) {
+      const match = key.match(/^\*:(.+):\*$/);
+      if (match && overrides[key] === 'critical') {
+        set.add(match[1]);
+      }
+    }
+    return set;
+  });
 
   const handleRefresh = async () => {
     try {
@@ -81,8 +93,9 @@ export function NetworkList() {
                 .sort((a, b) => b.rssi - a.rssi)
                 .map((ap) => {
                   const rssi = getRssiStrength(ap.rssi);
+                  const isCritical = criticalBSSIDs.value.has(ap.bssid);
                   return (
-                    <div class="network-item" key={ap.bssid}>
+                    <div class={`network-item ${isCritical ? 'critical-ap' : ''}`} key={ap.bssid}>
                       <div class="network-info">
                         <div class={`network-ssid ${ap.hidden ? 'hidden' : ''}`}>
                           {ap.hidden ? '[Hidden Network]' : ap.ssid || '[No SSID]'}
@@ -95,6 +108,20 @@ export function NetworkList() {
                           <span style={{ color: rssi.color }}>{ap.rssi} dBm</span>
                         </div>
                       </div>
+                      <button
+                        class={`btn-critical-toggle ${isCritical ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isCritical) {
+                            unmarkAPCritical(ap.bssid);
+                          } else {
+                            markAPCritical(ap.bssid);
+                          }
+                        }}
+                        title={isCritical ? 'Remove critical mark' : 'Mark all threats involving this AP as critical'}
+                      >
+                        {isCritical ? '!! CRITICAL' : '!! Critical'}
+                      </button>
                       <span
                         class="network-enc"
                         style={{ background: getEncryptionColor(ap.encryption), color: '#fff' }}

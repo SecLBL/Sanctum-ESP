@@ -73,7 +73,7 @@ public:
     void onDeauth(const uint8_t* source, const uint8_t* target, uint16_t reason, int8_t rssi);
     void onDisassoc(const uint8_t* source, const uint8_t* target, uint16_t reason, int8_t rssi);
     void onBeacon(const uint8_t* bssid, const char* ssid, uint8_t channel, int8_t rssi,
-                  EncryptionType enc, bool hidden);
+                  EncryptionType enc, bool hidden, bool isNewAP);
     void onProbeRequest(const uint8_t* source, const char* ssid, int8_t rssi);
     void onProbeResponse(const uint8_t* bssid, const char* ssid, int8_t rssi);
     void onEAPOL(const uint8_t* source, const uint8_t* dest, const uint8_t* data, uint16_t len, int8_t rssi);

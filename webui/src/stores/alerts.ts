@@ -37,6 +37,79 @@ export function removeSeverityOverride(key: string): void {
   localStorage.setItem('sanctum-severity-overrides', JSON.stringify(severityOverrides.value));
 }
 
+export function markAPCritical(bssid: string): void {
+  const updated = { ...severityOverrides.value };
+  updated[`*:${bssid}:*`] = 'critical';
+  updated[`*:*:${bssid}`] = 'critical';
+  severityOverrides.value = updated;
+  localStorage.setItem('sanctum-severity-overrides', JSON.stringify(updated));
+}
+
+export function unmarkAPCritical(bssid: string): void {
+  const updated = { ...severityOverrides.value };
+  delete updated[`*:${bssid}:*`];
+  delete updated[`*:*:${bssid}`];
+  severityOverrides.value = updated;
+  localStorage.setItem('sanctum-severity-overrides', JSON.stringify(updated));
+}
+
+export function isAPCritical(bssid: string): boolean {
+  return severityOverrides.value[`*:${bssid}:*`] === 'critical';
+}
+
+export function clearAllOverrides(): void {
+  severityOverrides.value = {};
+  localStorage.setItem('sanctum-severity-overrides', JSON.stringify({}));
+}
+
+export function formatOverrideKey(key: string): string {
+  // Key format: "type:source:target" where * means wildcard
+  // Need to handle MAC addresses which contain colons
+  // Pattern: first segment is type (no colons in type names), rest splits on known patterns
+  const parts = key.split(':');
+
+  // Reconstruct: type is first part (or *), then source MAC (6 octets or *), then target MAC (6 octets or *)
+  let type: string;
+  let source: string;
+  let target: string;
+
+  if (parts[0] === '*') {
+    type = '*';
+    // source starts at index 1
+    if (parts[1] === '*') {
+      source = '*';
+      // target starts at index 3
+      target = parts.slice(3).join(':');
+    } else {
+      source = parts.slice(1, 7).join(':');
+      target = parts.slice(8).join(':') || parts[7] || '*';
+    }
+  } else {
+    type = parts[0];
+    if (parts[1] === '*') {
+      source = '*';
+      target = parts[3] || '*';
+    } else {
+      source = parts.slice(1, 7).join(':');
+      target = parts.slice(8).join(':') || parts[7] || '*';
+    }
+  }
+
+  const typeName = type === '*' ? 'All threats' : type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const shortMAC = (mac: string) => mac.length > 11 ? mac.slice(0, 11) + '...' : mac;
+
+  if (source === '*' && target === '*') {
+    return typeName;
+  }
+  if (source !== '*' && target === '*') {
+    return type === '*' ? `All threats from ${shortMAC(source)}` : `${typeName} from ${shortMAC(source)}`;
+  }
+  if (source === '*' && target !== '*') {
+    return type === '*' ? `All threats targeting ${shortMAC(target)}` : `${typeName} targeting ${shortMAC(target)}`;
+  }
+  return `${typeName} from ${shortMAC(source)} → ${shortMAC(target)}`;
+}
+
 export function getEffectiveSeverity(threat: Threat): OverrideValue {
   const overrides = severityOverrides.value;
   // Check from most specific to least specific
@@ -51,6 +124,9 @@ export function getEffectiveSeverity(threat: Threat): OverrideValue {
 
   const sourceAll = `*:${threat.source}:*`;
   if (sourceAll in overrides) return overrides[sourceAll];
+
+  const targetAll = `*:*:${threat.target}`;
+  if (targetAll in overrides) return overrides[targetAll];
 
   return threat.severity;
 }
@@ -227,6 +303,8 @@ export function getAlertTypeIcon(type: string): string {
       return '📶';
     case 'mac_spoofing':
       return '🎭';
+    case 'ap_spam':
+      return '🌊';
     default:
       return '⚠️';
   }

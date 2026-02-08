@@ -170,6 +170,9 @@ void CommandHandler::handleGetConfig(int id) {
         result["detectionWindowMs"] = cfg.detectionWindowMs;
         result["seqNumJumpThreshold"] = cfg.seqNumJumpThreshold;
         result["eapolFloodThreshold"] = cfg.eapolFloodThreshold;
+        result["apSpamThreshold"] = cfg.apSpamThreshold;
+        result["apSpamWindowMs"] = cfg.apSpamWindowMs;
+        result["channelDominancePercent"] = cfg.channelDominancePercent;
     }
     sendResponse(id, result);
 }
@@ -208,6 +211,15 @@ void CommandHandler::handleSetConfig(JsonDocument& params, int id) {
     }
     if (params["eapolFloodThreshold"].is<uint16_t>()) {
         cfg.eapolFloodThreshold = params["eapolFloodThreshold"];
+    }
+    if (params["apSpamThreshold"].is<uint16_t>()) {
+        cfg.apSpamThreshold = params["apSpamThreshold"];
+    }
+    if (params["apSpamWindowMs"].is<uint32_t>()) {
+        cfg.apSpamWindowMs = params["apSpamWindowMs"];
+    }
+    if (params["channelDominancePercent"].is<uint8_t>()) {
+        cfg.channelDominancePercent = params["channelDominancePercent"];
     }
 
     JsonDocument result;
@@ -404,10 +416,18 @@ void CommandHandler::handleRemoveWhitelist(JsonDocument& params, int id) {
 
 void CommandHandler::handleGetWhitelist(int id) {
     JsonDocument result;
-    JsonArray whitelist = result["whitelist"].to<JsonArray>();
+    JsonArray arr = result["whitelist"].to<JsonArray>();
 
-    // Note: Would need to expose whitelist from scanner
-    // For now, return empty array
+    if (scanner) {
+        const uint8_t (*wl)[6] = scanner->getWhitelist();
+        size_t count = scanner->getWhitelistCount();
+        for (size_t i = 0; i < count; i++) {
+            char macStr[18];
+            snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     wl[i][0], wl[i][1], wl[i][2], wl[i][3], wl[i][4], wl[i][5]);
+            arr.add(macStr);
+        }
+    }
 
     sendResponse(id, result);
 }

@@ -80,6 +80,7 @@ public:
     bool removeFromWhitelist(const uint8_t* mac);
     bool isWhitelisted(const uint8_t* mac);
     size_t getWhitelistCount() const { return whitelistCount; }
+    const uint8_t (*getWhitelist() const)[6] { return whitelist; }
     void clearWhitelist();
 
     // Statistics
@@ -114,7 +115,7 @@ private:
     void parseEAPOL(const uint8_t* data, uint16_t len, int8_t rssi, const uint8_t* srcMac, const uint8_t* dstMac);
 
     // IE parsing helpers
-    EncryptionType parseEncryption(const uint8_t* data, uint16_t len);
+    EncryptionType parseEncryption(const uint8_t* data, uint16_t len, uint16_t capabilityInfo);
     bool parseSSID(const uint8_t* data, uint16_t len, char* ssidOut, uint8_t* ssidLenOut);
 
     // AP/Client management

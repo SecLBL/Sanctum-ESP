@@ -12,11 +12,16 @@ export type AlertType =
   | 'signal_anomaly'
   | 'mac_spoofing'
   | 'handshake_capture'
-  | 'channel_anomaly';
+  | 'channel_anomaly'
+  | 'ap_spam';
 
 export type AlertSeverity = 'low' | 'medium' | 'high' | 'critical';
 
-export type EncryptionType = 'OPEN' | 'WEP' | 'WPA' | 'WPA2' | 'WPA3' | 'UNKNOWN';
+export type EncryptionType =
+  | 'OPEN' | 'WEP' | 'WPA'
+  | 'WPA2' | 'WPA2-PSK' | 'WPA2-ENT'
+  | 'WPA3' | 'WPA3-SAE' | 'WPA3-ENT'
+  | 'UNKNOWN';
 
 // Data structures
 export interface Alert {
@@ -87,6 +92,9 @@ export interface DetectionConfig {
   detectionWindowMs: number;
   seqNumJumpThreshold: number;
   eapolFloodThreshold: number;
+  apSpamThreshold: number;
+  apSpamWindowMs: number;
+  channelDominancePercent: number;
 }
 
 // Aggregated threat (grouped alerts)

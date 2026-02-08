@@ -60,8 +60,13 @@ export function getRssiStrength(rssi: number): { label: string; color: string } 
 
 export function getEncryptionColor(enc: string): string {
   switch (enc) {
+    case 'WPA3-SAE':
+    case 'WPA3-ENT':
     case 'WPA3':
       return '#44ff44';
+    case 'WPA2-ENT':
+      return '#66dd44';
+    case 'WPA2-PSK':
     case 'WPA2':
       return '#88ff44';
     case 'WPA':

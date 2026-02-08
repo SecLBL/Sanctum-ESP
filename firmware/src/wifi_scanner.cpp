@@ -236,8 +236,9 @@ void WifiScanner::parseBeacon(const uint8_t* data, uint16_t len, int8_t rssi) {
     uint8_t ssidLen = 0;
     bool hidden = !parseSSID(ies, ieLen, ssid, &ssidLen);
 
-    // Parse encryption
-    EncryptionType enc = parseEncryption(ies, ieLen);
+    // Parse encryption (pass capability info for WEP detection)
+    const BeaconFixedParams* fixedParams = (const BeaconFixedParams*)frameBody;
+    EncryptionType enc = parseEncryption(ies, ieLen, fixedParams->capabilityInfo);
 
     // Parse channel from IE (more reliable than rx_ctrl)
     uint8_t channel = currentChannel;
@@ -254,13 +255,16 @@ void WifiScanner::parseBeacon(const uint8_t* data, uint16_t len, int8_t rssi) {
         ie += 2 + ieLength;
     }
 
+    // Check if AP is new before adding (for spam detection)
+    bool isNewAP = (findAP(bssid) == nullptr);
+
     // Update or add AP
     AccessPoint* ap = addOrUpdateAP(bssid, ssid, channel, rssi, enc, hidden);
 
     // Sequence number tracking for MAC spoofing detection
     if (ap && detector) {
         uint16_t seqNum = getSequenceNumber(header->seqCtrl);
-        detector->onBeacon(bssid, ssid, channel, rssi, enc, hidden);
+        detector->onBeacon(bssid, ssid, channel, rssi, enc, hidden, isNewAP);
 
         // Check for sequence number anomaly
         if (ap->lastSeqNum != 0) {
@@ -459,13 +463,16 @@ bool WifiScanner::parseSSID(const uint8_t* data, uint16_t len, char* ssidOut, ui
     return false;
 }
 
-EncryptionType WifiScanner::parseEncryption(const uint8_t* data, uint16_t len) {
+EncryptionType WifiScanner::parseEncryption(const uint8_t* data, uint16_t len, uint16_t capabilityInfo) {
     bool hasRSN = false;
     bool hasWPA = false;
-    bool hasPrivacy = false;
+    bool privacyBit = (capabilityInfo & 0x0010) != 0;
 
-    // Check capability info for privacy bit
-    // (This is in the beacon fixed params before IEs, but we can also check IEs)
+    // AKM suite types found in RSN IE
+    bool hasAKM_PSK = false;
+    bool hasAKM_8021X = false;
+    bool hasAKM_SAE = false;
+    bool hasAKM_SUITEB = false;
 
     const uint8_t* ie = data;
     while (ie + 2 <= data + len) {
@@ -473,21 +480,66 @@ EncryptionType WifiScanner::parseEncryption(const uint8_t* data, uint16_t len) {
         uint8_t ieLength = ie[1];
         if (ie + 2 + ieLength > data + len) break;
 
-        if (ieId == IE_RSN) {
+        if (ieId == IE_RSN && ieLength >= 2) {
             hasRSN = true;
-            // Could further parse to detect WPA3 (SAE)
+
+            // Parse RSN IE to extract AKM suites
+            const uint8_t* rsn = ie + 2;
+            uint16_t rsnLen = ieLength;
+            uint16_t pos = 2; // skip version
+
+            // Skip group cipher suite (4 bytes)
+            if (pos + 4 > rsnLen) goto next_ie;
+            pos += 4;
+
+            // Pairwise cipher suite count + suites
+            if (pos + 2 > rsnLen) goto next_ie;
+            uint16_t pairwiseCount = rsn[pos] | (rsn[pos + 1] << 8);
+            pos += 2;
+            if (pos + 4 * pairwiseCount > rsnLen) goto next_ie;
+            pos += 4 * pairwiseCount;
+
+            // AKM suite count
+            if (pos + 2 > rsnLen) goto next_ie;
+            uint16_t akmCount = rsn[pos] | (rsn[pos + 1] << 8);
+            pos += 2;
+
+            // Parse AKM suites (OUI 00:0F:AC + type)
+            for (uint16_t i = 0; i < akmCount && pos + 4 <= rsnLen; i++) {
+                if (rsn[pos] == 0x00 && rsn[pos + 1] == 0x0F && rsn[pos + 2] == 0xAC) {
+                    uint8_t akmType = rsn[pos + 3];
+                    switch (akmType) {
+                        case 1: hasAKM_8021X = true; break;  // 802.1X (Enterprise)
+                        case 2: hasAKM_PSK = true; break;    // PSK
+                        case 6:
+                        case 8: hasAKM_SAE = true; break;    // SAE (WPA3 Personal)
+                        case 12:
+                        case 13: hasAKM_SUITEB = true; break; // SUITE-B (WPA3 Enterprise)
+                    }
+                }
+                pos += 4;
+            }
         } else if (ieId == IE_VENDOR && ieLength >= 4) {
             // Check for WPA OUI (00:50:F2:01)
             if (ie[2] == 0x00 && ie[3] == 0x50 && ie[4] == 0xF2 && ie[5] == 0x01) {
                 hasWPA = true;
             }
         }
+        next_ie:
         ie += 2 + ieLength;
     }
 
-    if (hasRSN) return EncryptionType::WPA2;
+    // Decision tree: most specific first
+    if (hasRSN) {
+        if (hasAKM_SUITEB) return EncryptionType::WPA3_ENT;
+        if (hasAKM_SAE) return EncryptionType::WPA3_SAE;  // includes transitional (SAE+PSK)
+        if (hasAKM_8021X) return EncryptionType::WPA2_ENT;
+        if (hasAKM_PSK) return EncryptionType::WPA2_PSK;
+        return EncryptionType::WPA2;  // RSN present but AKM not parseable
+    }
     if (hasWPA) return EncryptionType::WPA;
-    // Note: WEP detection would require checking the privacy bit in capability info
+    if (privacyBit) return EncryptionType::WEP;
+
     return EncryptionType::OPEN;
 }
 

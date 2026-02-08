@@ -141,6 +141,10 @@ enum class EncryptionType : uint8_t {
     WPA = 2,
     WPA2 = 3,
     WPA3 = 4,
+    WPA2_PSK = 10,
+    WPA2_ENT = 11,
+    WPA3_SAE = 20,
+    WPA3_ENT = 21,
     UNKNOWN = 255
 };
 
@@ -150,7 +154,11 @@ inline const char* getEncryptionName(EncryptionType enc) {
         case EncryptionType::WEP: return "WEP";
         case EncryptionType::WPA: return "WPA";
         case EncryptionType::WPA2: return "WPA2";
+        case EncryptionType::WPA2_PSK: return "WPA2-PSK";
+        case EncryptionType::WPA2_ENT: return "WPA2-ENT";
         case EncryptionType::WPA3: return "WPA3";
+        case EncryptionType::WPA3_SAE: return "WPA3-SAE";
+        case EncryptionType::WPA3_ENT: return "WPA3-ENT";
         default: return "UNKNOWN";
     }
 }

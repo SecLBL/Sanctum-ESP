@@ -31,6 +31,9 @@ export const config = signal<DetectionConfig>({
   detectionWindowMs: 1000,
   seqNumJumpThreshold: 1000,
   eapolFloodThreshold: 10,
+  apSpamThreshold: 5,
+  apSpamWindowMs: 3000,
+  channelDominancePercent: 80,
 });
 
 // Ready state
